@@ -479,7 +479,7 @@ tfoot tr.quota td{font-weight:400;color:var(--muted);font-size:13px}
   <section class="step" id="step1">
     <h2><span class="n">1</span>导入资料</h2>
     <div class="impgrid">
-      <div class="prevbox" id="curBox"><span class="previcon" id="curIcon" aria-hidden="true">!</span><div class="prevtxt"><span class="imptag">本月</span><b id="curNote"></b><small id="curSub">OA 的「菲律宾USDT薪资发放名单」。档案只在你的浏览器里读取，不会上传。</small></div><label class="btn prevbtn" for="file" id="curBtn">导入本月月度薪资表（Excel）</label><input type="file" id="file" accept=".xlsx,.xls,.csv" hidden></div>
+      <div class="prevbox" id="curBox"><span class="previcon" id="curIcon" aria-hidden="true">!</span><div class="prevtxt"><span class="imptag">本月</span><b id="curNote"></b><small id="curSub">OA 的「菲律宾USDT薪资发放名单」。档案只在你的浏览器里读取，不会上传。</small></div><label class="btn prevbtn" for="file" id="curBtn">导入本月月度薪资表（Excel）</label><input type="file" id="file" accept=".xlsx,.xls,.csv" hidden><label class="btn prevbtn" for="fileMulti" title="薪酬组的多分页薪资表：HQ USDT、SSC USDT、PESO现金、HQ 暂缓、SSC暂缓">导入多分页薪资表（薪酬组格式）</label><input type="file" id="fileMulti" accept=".xlsx,.xls" hidden></div>
       <div class="prevbox" id="prevBox"><span class="previcon" id="prevIcon" aria-hidden="true">!</span><div class="prevtxt"><span class="imptag">上个月</span><b id="prevNote1"></b><small id="prevSub1">选用（只要有「工号」栏）：用来提醒钱包地址跟上月不同。第一次发 TRX 看入职日期，不用这份名单。</small></div><label class="btn prevbtn" for="prevFile1">导入上个月打款名单（Excel）</label><input type="file" id="prevFile1" accept=".xlsx,.xls,.csv" hidden></div>
     </div>
     <div class="msg" id="importMsg"></div>
@@ -2488,14 +2488,43 @@ function loaded(label){st.loadedName=label;st.curErr='';
     if(otherN)li.push(`其他发放方式：<button class="who inl" data-list="imp:other">${otherN} 人</button>，不分配（见「其他发放方式」分页）`);
   }else li.push('档案里没有「工资发放方式」栏位，所有员工都列入分配');
   msg(`<ul class="msglist">${li.map(x=>`<li>${x}</li>`).join('')}</ul>`);$('planDays').value=st.planDays||'';render();$('stepCap').scrollIntoView({behavior:'smooth',block:'start'})}
-$('file').addEventListener('change',e=>{
+/* 薪酬组的多分页薪资表：每个分页一种发放方式（HQ USDT、SSC USDT、PESO现金、HQ 暂缓、SSC暂缓），
+   栏名跟 OA 的不同，先转成本工具认得的栏位，再走同一套导入 */
+function multiSheetRows(wb){
+  const norm=v=>String(v??'').replace(/[\s()（）\[\]【】_\-:：/]/g,'').toLowerCase();
+  const pick=(o,names)=>{const ks=Object.keys(o);for(const n of names){const k=ks.find(k=>norm(k)===norm(n));if(k!==undefined)return o[k]}return ''};
+  const sheets=wb.SheetNames.map(n=>({n,rows:XLSX.utils.sheet_to_json(wb.Sheets[n],{defval:''})})).filter(x=>x.rows.length);
+  if(!sheets.length)throw new Error('这个档案没有资料。');
+  /* 汇率：每个分页自己有「汇率PESO」就用自己的；HQ 的分页没有这栏，用其他分页的汇率（同一个月公司汇率一致） */
+  let gRate=0;sheets.forEach(x=>x.rows.forEach(r=>{const v=toNum(pick(r,['汇率PESO','汇率Peso','汇率']));if(!gRate&&v>0)gRate=v}));
+  if(!gRate)throw new Error('每个分页都找不到「汇率PESO」，请至少在一个分页带上汇率。');
+  const out=[],cfg=st.holdCfg,gi=n=>cfg.groups.findIndex(g=>norm(g)===norm(n));let grpSet=false;
+  sheets.forEach(({n,rows})=>{
+    const sn=norm(n),sheetWay=sn.includes('暂缓')?'暂缓':sn.includes('现金')?'现金':sn.includes('usdt')?'USDT':'';
+    const holdGrp=sheetWay==='暂缓'?gi(n):-1;
+    rows.forEach(r=>{
+      const month=String(pick(r,['年月','薪资年月'])).trim(),code=String(pick(r,['人员编号','工号'])).trim(),name=String(pick(r,['姓名'])).trim();
+      if(!month&&!code&&!name)return;/* 合计列、空白列 */
+      let way=String(pick(r,['工资发放方式'])).trim()||sheetWay;
+      if(way.includes('现金')&&!way.includes('暂缓'))way='现金';
+      const php=toNum(pick(r,['实发工资PHP比索','实发工资PHP'])),rate=toNum(pick(r,['汇率PESO','汇率Peso','汇率']))>0?toNum(pick(r,['汇率PESO','汇率Peso','汇率'])):gRate;
+      const rmbF=toNum(pick(r,['实发工资RMB']));
+      out.push({'薪资年月':month,'事业群':pick(r,['事业群']),'事业处':pick(r,['事业部','事业处']),'部门':pick(r,['部门名称','部门']),'姓名':name,'工号':code,'岗位':pick(r,['职位','岗位']),
+        '入职日期':pick(r,['入职日期']),'实发工资PHP':isFinite(php)?php:'','实发工资RMB':rmbF>0?rmbF:(php>0?round2(php/rate):''),'汇率Peso':rate,'工资发放方式':way,'备注':pick(r,['备注'])});
+      /* 暂缓分页的人，直接归到同名的暂缓组（HQ 暂缓 → HQ暂缓、SSC暂缓 → SSC暂缓） */
+      if(holdGrp>=0&&code){cfg.emp[code]=holdGrp;grpSet=true}
+    })});
+  if(grpSet)saveHoldCfg();
+  if(!out.length)throw new Error('这个档案的分页里都没有员工资料。');
+  return out}
+const onJob1File=e=>{
   const f=e.target.files[0];if(!f)return;
   if(typeof XLSX==='undefined'){msg('Excel 读取程序没有载入，请重新整理页面再试。',true);return}
   const r=new FileReader();
   r.onload=()=>{
     try{
       const wb=XLSX.read(new Uint8Array(r.result),{type:'array'});
-      const rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''});
+      const rows=e.target.id==='fileMulti'?multiSheetRows(wb):XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''});
       if(!rows.length)throw new Error('第一个工作表没有资料。');
       const keys=Object.keys(rows[0]);
       const norm=v=>String(v).replace(/[\s()（）\[\]【】_\-:：/]/g,'').toLowerCase();
@@ -2538,7 +2567,8 @@ $('file').addEventListener('change',e=>{
     e.target.value='';
   };
   r.readAsArrayBuffer(f);
-});
+};
+$('file').addEventListener('change',onJob1File);$('fileMulti').addEventListener('change',onJob1File);
 
 /* ---------- copy ---------- */
 /* ---------- 导出成薪酬组 Excel 模版的格式（合并储存格、框线、粗体），以 HTML 复制，贴进 Excel 会保留格式 ---------- */
