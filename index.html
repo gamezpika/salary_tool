@@ -2516,6 +2516,9 @@ function multiSheetRows(wb){
     })});
   if(grpSet)saveHoldCfg();
   if(!out.length)throw new Error('这个档案的分页里都没有员工资料。');
+  {const u=out.filter(r=>/USDT|暂缓/i.test(r['工资发放方式'])),noAmt=u.filter(r=>!(toNum(r['实发工资PHP'])>0)),noCode=u.filter(r=>!r['工号']);
+   if(u.length&&noAmt.length===u.length)throw new Error(`USDT 和暂缓分页的「实发工资PHP比索」全部是空白（${u.length} 人），请用填好金额的正式档案再导入。`);
+   if(u.length&&noCode.length===u.length)throw new Error(`USDT 和暂缓分页的「人员编号」全部是空白（${u.length} 人），请用填好工号的正式档案再导入。`)}
   return out}
 const onJob1File=e=>{
   const f=e.target.files[0];if(!f)return;
