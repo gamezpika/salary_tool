@@ -2556,6 +2556,8 @@ function loaded(label){st.loadedName=label;st.curErr='';
   const bad=(st.held||[]).filter(h=>!h.ok).length, skip=(st.held||[]).filter((h,i)=>isSkip(h,i)).length;
   const otherN=(st.otherRows||[]).length, cashN=(st.cashRows||[]).length, cashAmt=(st.cashRows||[]).reduce((a,r)=>a+r.amount,0);
   const li=[];
+  /* 档案总人数：USDT + 暂缓 + 现金 + 其他，方便跟档案对数 */
+  if(st.hasWay){const hN=(st.held||[]).length,tot=normal+hN+cashN+otherN;li.push(`<b>档案共 ${tot} 人</b>（USDT ${normal} + 暂缓 ${hN} + 现金 ${cashN}${otherN?` + 其他 ${otherN}`:''}）`)}
   {const allE=st.roots.flatMap(id=>empsOf(id)),nNew=allE.filter(isNewEmp).length;li.push(`第一次发 TRX：<button class="who inl first" data-list="newall">${nNew} 人</button>（${esc(st.periodStart||'')} 之后入职）`)}
   if(st.reArranged)li.push(`<b>已用新的薪资表重新自动排好发放日期</b>（日期沿用之前的），请到第 ⑤ 步检查`);
   li.push(`RMB → PHP 汇率：取自「汇率Peso」栏${st.rmbCol1?`；实发工资RMB：取自「${esc(st.rmbCol1)}」栏`:'；名单没有实发工资RMB 栏，用汇率Peso 换算'}`);
