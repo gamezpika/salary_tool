@@ -2510,15 +2510,14 @@ function multiSheetRows(wb){
       const php=toNum(pick(r,['实发工资PHP比索','实发工资PHP'])),rate=toNum(pick(r,['汇率PESO','汇率Peso','汇率']))>0?toNum(pick(r,['汇率PESO','汇率Peso','汇率'])):gRate;
       const rmbF=toNum(pick(r,['实发工资RMB']));
       out.push({'薪资年月':month,'事业群':pick(r,['事业群']),'事业处':pick(r,['事业部','事业处']),'部门':pick(r,['部门名称','部门']),'姓名':name,'工号':code,'岗位':pick(r,['职位','岗位']),
-        '入职日期':pick(r,['入职日期']),'实发工资PHP':isFinite(php)?php:'','实发工资RMB':rmbF>0?rmbF:(php>0?round2(php/rate):''),'汇率Peso':rate,'工资发放方式':way,'备注':pick(r,['备注'])});
+        '入职日期':pick(r,['入职日期']),'实发工资PHP':isFinite(php)&&php>0?php:0,'__noamt':!(php>0),'实发工资RMB':rmbF>0?rmbF:(php>0?round2(php/rate):''),'汇率Peso':rate,'工资发放方式':way,'备注':pick(r,['备注'])});
       /* 暂缓分页的人，直接归到同名的暂缓组（HQ 暂缓 → HQ暂缓、SSC暂缓 → SSC暂缓） */
       if(holdGrp>=0&&code){cfg.emp[code]=holdGrp;grpSet=true}
     })});
   if(grpSet)saveHoldCfg();
   if(!out.length)throw new Error('这个档案的分页里都没有员工资料。');
-  {const u=out.filter(r=>/USDT|暂缓/i.test(r['工资发放方式'])),noAmt=u.filter(r=>!(toNum(r['实发工资PHP'])>0)),noCode=u.filter(r=>!r['工号']);
-   if(u.length&&noAmt.length===u.length)throw new Error(`USDT 和暂缓分页的「实发工资PHP比索」全部是空白（${u.length} 人），请用填好金额的正式档案再导入。`);
-   if(u.length&&noCode.length===u.length)throw new Error(`USDT 和暂缓分页的「人员编号」全部是空白（${u.length} 人），请用填好工号的正式档案再导入。`)}
+  /* 金额空白的人也照样排进部门（金额当 0），先用来检查部门分配；导入讯息会提醒 */
+  st.noAmtCount=out.filter(r=>/USDT|暂缓/i.test(r['工资发放方式'])&&!(toNum(r['实发工资PHP'])>0)).length;
   return out}
 const onJob1File=e=>{
   const f=e.target.files[0];if(!f)return;
@@ -2527,7 +2526,7 @@ const onJob1File=e=>{
   r.onload=()=>{
     try{
       const wb=XLSX.read(new Uint8Array(r.result),{type:'array'});
-      const rows=e.target.id==='fileMulti'?multiSheetRows(wb):XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''});
+      st.noAmtCount=0;const rows=e.target.id==='fileMulti'?multiSheetRows(wb):XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''});
       if(!rows.length)throw new Error('第一个工作表没有资料。');
       const keys=Object.keys(rows[0]);
       const norm=v=>String(v).replace(/[\s()（）\[\]【】_\-:：/]/g,'').toLowerCase();
@@ -2549,12 +2548,12 @@ const onJob1File=e=>{
         if(kC&&way.replace(/\s/g,'')==='现金'){
           if(isFinite(a)&&a>0){cash.push({g:txt(kG),name:txt(kB)||txt(kG),cb:txt(kB),cd:txt(kD),code:txt(kE),ename:txt(kN),pos:txt(kPos),rem:txt(kRem),rmb:kRmb?toNum(row[kRmb]):NaN,rateF:kRate?toNum(row[kRate]):NaN,unit:[txt(kB),txt(kD)].filter(Boolean).join(' / '),amount:a,month:normMonth(txt(kM)),bp:txt(kP),way})}
           return}
-        if(kC&&way.includes('暂缓')){const h={code:txt(kE),name:txt(kN),pos:txt(kPos),rem:txt(kRem),rmb:kRmb?toNum(row[kRmb]):NaN,rateF:kRate?toNum(row[kRate]):NaN,g:txt(kG),b:txt(kB),d:txt(kD),addr:kAddr?txt(kAddr):'',hire:kHire?parseHire(row[kHire]):'',amount:isFinite(a)?a:0,way,raw:kA?String(row[kA]??''):'',ok:isFinite(a)&&a>0};held.push(h);
+        if(kC&&way.includes('暂缓')){const h={code:txt(kE),name:txt(kN),pos:txt(kPos),rem:txt(kRem),rmb:kRmb?toNum(row[kRmb]):NaN,rateF:kRate?toNum(row[kRate]):NaN,g:txt(kG),b:txt(kB),d:txt(kD),addr:kAddr?txt(kAddr):'',hire:kHire?parseHire(row[kHire]):'',amount:isFinite(a)?a:0,way,raw:kA?String(row[kA]??''):'',ok:isFinite(a)&&(a>0||!!row.__noamt)};held.push(h);
           /* 暂缓的员工合成一组「暂缓」，排在最后一天发 */
           h.month=normMonth(txt(kM));h.bp=txt(kP);return}
         if(kC&&!way.toUpperCase().includes('USDT')){const k=way||'（空白）',o=other.get(k)||{heads:0,amount:0};o.heads++;o.amount+=isFinite(a)?a:0;other.set(k,o);
           otherRows.push({code:txt(kE),name:txt(kN),pos:txt(kPos),rem:txt(kRem),rmb:kRmb?toNum(row[kRmb]):NaN,rateF:kRate?toNum(row[kRate]):NaN,g:txt(kG),b:txt(kB),d:txt(kD),month:normMonth(txt(kM)),amount:isFinite(a)?a:0,way:k});return}
-        if(!isFinite(a)||a<=0)return;
+        if(!isFinite(a)||(a<=0&&!row.__noamt))return;
         const path=orgPath(kG?row[kG]:'',kB?row[kB]:'',kD?row[kD]:'');if(path.length)data.push({path,heads:1,amount:a,code:kE?String(row[kE]).trim():'',month:normMonth(txt(kM)),bp:txt(kP),name:txt(kN),pos:txt(kPos),rmb:kRmb?toNum(row[kRmb]):NaN,rateF:kRate?toNum(row[kRate]):NaN,rem:txt(kRem),addr:kAddr?txt(kAddr):'',hire:kHire?parseHire(row[kHire]):''});
       });
       if(!data.length&&!held.length)throw new Error('没有找到要用 USDT 发放的员工，请确认档案内容。');
@@ -2565,7 +2564,7 @@ const onJob1File=e=>{
       st.serialMonth=fileMonth;st.periodStart=periodStartOf(fileMonth);st.newOverride={};st.serialAdded=0;st.serialCache=null;st.serialKey='';autoPrevJob1();st.rate=rate;st.phpRate=Number(String(rate).replace(/[^0-9.]/g,''))||0;st.baseData=data;st.held=held;st.allGroups=[...seenG];st.newOverride={};buildAll();st.other=[...other.entries()];st.otherRows=otherRows;st.hasWay=!!kC;st.cashRows=cash;st.cashDate='';
       /* 重新导入：之前排过的话，用新的薪资表自动重排，日期沿用之前的 */
       if(prevDays.length){try{autoSplit();autoAll();st.days.forEach((d,i)=>{if(prevDays[i])d.date=prevDays[i]});rebalance();st.reArranged=true}catch(_){}}
-      loaded(f.name);
+      loaded(f.name);if(st.noAmtCount)$('importMsg').insertAdjacentHTML('afterbegin',`<p class="neg" style="font-weight:600">注意：有 ${st.noAmtCount} 人「实发工资PHP比索」是空白，先当 0 排进部门，只能用来检查部门分配；金额、请款都不对，正式使用前要换成有金额的档案。</p>`);
     }catch(err){msg('导入失败：'+esc(err.message),true);st.curErr=err.message;render()}
     e.target.value='';
   };
